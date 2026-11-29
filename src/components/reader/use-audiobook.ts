@@ -172,8 +172,9 @@ export function useAudiobook(bookId: string, meta: Book | null) {
     if (!("mediaSession" in navigator) || !file) return;
     const ms = navigator.mediaSession;
     const handlers: [MediaSessionAction, MediaSessionActionHandler][] = [
-      ["play", toggle],
-      ["pause", toggle],
+      // Explicit play / pause (not a toggle), so AirPods and the lock screen always do what they say.
+      ["play", play],
+      ["pause", pause],
       ["seekbackward", () => skip(-15)],
       ["seekforward", () => skip(30)],
       ["seekto", (d) => d.seekTime != null && seek(d.seekTime)],
@@ -196,7 +197,7 @@ export function useAudiobook(bookId: string, meta: Book | null) {
         }
       }
     };
-  }, [file, toggle, skip, seek, goChapter]);
+  }, [file, play, pause, skip, seek, goChapter]);
 
   return { file, chapters, chapterIdx, playing, started, time, duration, rate, error, attach, detach, toggle, pause, play, seek, skip, setRate, goChapter };
 }

@@ -33,8 +33,11 @@ export type Panel = "toc" | "search" | "notes" | "listen" | "type" | "keys";
 /** A table-of-contents entry, resolved to its spine section and optional #anchor. */
 export type Entry = { label: string; href: string; depth: number; spine: number; hash: string | null };
 
+/** Contents labels as shown; some EPUBs have "€" where a capital E belongs ("Second €dition"). */
+const cleanLabel = (s: string) => s.trim().replace(/€(?=\p{L})/gu, "E");
+
 export function flatten(items: NavItem[], depth = 0): { label: string; href: string; depth: number }[] {
-  return items.flatMap((i) => [{ label: i.label.trim(), href: i.href, depth }, ...flatten(i.subitems ?? [], depth + 1)]);
+  return items.flatMap((i) => [{ label: cleanLabel(i.label), href: i.href, depth }, ...flatten(i.subitems ?? [], depth + 1)]);
 }
 
 /** Next value up/down a fixed scale, tolerating a current value that isn't on it. */

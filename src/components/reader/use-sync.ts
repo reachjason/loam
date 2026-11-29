@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AudioChapter } from "@/lib/m4b-chapters";
 import type { Audiobook } from "./use-audiobook";
 import type { EpubReader } from "./use-epub-reader";
 
@@ -27,37 +26,68 @@ const LEAD_IN_S = 60;
 /** Show in book / Follow along aim this far behind the narrator, so an estimate errs toward the page you're on. */
 const BEHIND_S = 20;
 
-function norm(s: string) {
+const NUMBER_WORDS: Record<string, string> = {
+  one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10",
+  eleven: "11", twelve: "12", first: "1", second: "2", third: "3", i: "1", ii: "2", iii: "3", iv: "4", v: "5",
+  vi: "6", vii: "7", viii: "8", ix: "9", x: "10",
+};
+const FILLER = new Set(["chapter", "part", "section", "book", "the", "a", "an", "of", "and", "track"]);
+
+/** Words of a chapter title, normalized: case, accents, punctuation, "€"-for-"E", number words. */
+function words(s: string) {
   return s
+    .replace(/€(?=\p{L})/gu, "E")
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/^(chapter|part|section|book)\s+/, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-function sameTitle(a: string, b: string) {
-  const x = norm(a);
-  const y = norm(b);
-  if (!x || !y) return false;
-  if (x === y) return true;
-  if (x.length > 3 && y.length > 3 && (x.includes(y) || y.includes(x))) return true;
-  const n = (s: string) => /^(\d+)\b/.exec(s)?.[1];
-  return !!n(x) && n(x) === n(y);
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .map((w) => NUMBER_WORDS[w] ?? w);
 }
 
-/** Pairs each audio chapter with the next matching contents entry, keeping both in order. */
-function matchChapters(audio: AudioChapter[], labels: string[]): [number, number][] {
-  const pairs: [number, number][] = [];
-  let from = 0;
-  for (let j = 0; j < audio.length; j++) {
-    for (let i = from; i < Math.min(labels.length, from + 12); i++) {
-      if (sameTitle(audio[j].title, labels[i])) {
-        pairs.push([j, i]);
-        from = i + 1;
-        break;
-      }
+/** How alike two chapter titles are, 0..1. */
+function similarity(a: string, b: string) {
+  const x = words(a);
+  const y = words(b);
+  if (!x.length || !y.length) return 0;
+  if (x.join(" ") === y.join(" ")) return 1;
+  // Same leading number ("Chapter 7" ~ "7. The Source") is a strong signal.
+  const num = (w: string[]) => w.find((t) => /^\d+$/.test(t));
+  if (num(x) && num(x) === num(y) && (x.length === 1 || y.length === 1)) return 0.9;
+  const keep = (w: string[]) => new Set(w.filter((t) => !FILLER.has(t)));
+  const A = keep(x);
+  const B = keep(y);
+  if (!A.size || !B.size) return 0;
+  let shared = 0;
+  for (const t of A) if (B.has(t)) shared++;
+  return (2 * shared) / (A.size + B.size); // Dice overlap of meaningful words
+}
+
+const MIN_SIMILARITY = 0.6;
+
+/**
+ * Pairs audio chapters with contents entries, keeping both in order and maximizing how well the
+ * pairs' titles agree overall (so one odd title can't derail the rest).
+ */
+export function matchChapters(audio: { title: string }[], labels: string[]): [number, number][] {
+  const n = audio.length;
+  const m = labels.length;
+  if (!n || !m) return [];
+  const sim = audio.map((a) => labels.map((l) => similarity(a.title, l)));
+  // best[j][i]: best total for audio[j..] and labels[i..]
+  const best = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+  for (let j = n - 1; j >= 0; j--)
+    for (let i = m - 1; i >= 0; i--) {
+      const pair = sim[j][i] >= MIN_SIMILARITY ? sim[j][i] + best[j + 1][i + 1] : -1;
+      best[j][i] = Math.max(pair, best[j + 1][i], best[j][i + 1]);
     }
+  const pairs: [number, number][] = [];
+  for (let j = 0, i = 0; j < n && i < m; ) {
+    if (sim[j][i] >= MIN_SIMILARITY && best[j][i] === sim[j][i] + best[j + 1][i + 1]) pairs.push([j++, i++]);
+    else if (best[j][i] === best[j + 1][i]) j++;
+    else i++;
   }
   return pairs;
 }
@@ -86,7 +116,7 @@ function interp(points: Point[], x: number, from: "t" | "f", to: "t" | "f") {
 
 export function useSync(bookId: string, reader: EpubReader, audio: Audiobook) {
   const { located, toc, fractionOf, cfiAt, pageRange, entryStarts, goTo, jumpTo, compareCfi } = reader;
-  const { chapters, chapterIdx: audioChapter, duration, file, playing, time, seek } = audio;
+  const { chapters, chapterIdx: audioChapter, duration, file, playing, time, seek, play } = audio;
   const [links, setLinks] = useState<Link[]>(() => loadLinks(bookId));
   const [entryCfis, setEntryCfis] = useState<(string | null)[]>([]);
   const [follow, setFollowState] = useState(() => typeof window !== "undefined" && localStorage.getItem(FOLLOW_KEY) === "1");
@@ -118,16 +148,30 @@ export function useSync(bookId: string, reader: EpubReader, audio: Audiobook) {
 
   const ready = !!points && !!file;
 
-  /** Audio chapter → contents entry with the same name. */
-  const sameChapter = useMemo(
-    () =>
-      new Map(
-        matchChapters(
-          chapters,
-          toc.map((e) => e.label),
-        ),
-      ),
-    [chapters, toc],
+  /** Audio chapter ↔ contents entry with the same (or nearly the same) name. */
+  const { sameChapter, entryAudio } = useMemo(() => {
+    const pairs = matchChapters(
+      chapters,
+      toc.map((e) => e.label),
+    );
+    return { sameChapter: new Map(pairs), entryAudio: new Map(pairs.map(([j, i]) => [i, j])) };
+  }, [chapters, toc]);
+
+  /** Where a contents entry starts in the audiobook, if it has a matching audio chapter. */
+  const audioStart = useCallback((entry: number) => {
+    const j = entryAudio.get(entry);
+    return j === undefined ? null : chapters[j].start;
+  }, [entryAudio, chapters]);
+  /** Open a chapter in the book and play the audiobook from that chapter's start. */
+  const readAndListen = useCallback(
+    (entry: number) => {
+      const start = audioStart(entry);
+      jumpTo(entry);
+      if (start == null) return;
+      seek(start);
+      play();
+    },
+    [audioStart, jumpTo, seek, play],
   );
 
   /**
@@ -186,6 +230,10 @@ export function useSync(bookId: string, reader: EpubReader, audio: Audiobook) {
   }, [follow, playing, points, time, cfiAt, pageRange, compareCfi, goTo]);
 
   return {
+    audioStart,
+    readAndListen,
+    /** The contents entry the narrator is in (matched by name), or -1. */
+    narratingEntry: file ? (sameChapter.get(audioChapter) ?? -1) : -1,
     ready,
     matched: points?.matched ?? 0,
     links: links.length,

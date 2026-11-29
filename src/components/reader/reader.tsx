@@ -354,6 +354,12 @@ export function Reader() {
               jumpTo(i);
               closePanel();
             }}
+            audioStart={audio.file ? sync.audioStart : undefined}
+            narrating={sync.narratingEntry}
+            onListen={(i) => {
+              sync.readAndListen(i);
+              closePanel();
+            }}
           />
         )}
         {panel === "search" && (
