@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { Headphones, Play } from "lucide-react";
 import { formatTime } from "@/lib/audio";
 import { cn } from "@/lib/utils";
@@ -26,9 +28,15 @@ export function ContentsPanel({
   /** Read this chapter and play the audiobook from it. */
   onListen?: (i: number) => void;
 }) {
+  // Bring the current chapter into view once, when the panel opens (not on every update while audio plays).
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    navRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "center" });
+  }, []);
+
   return (
     <Sheet title="Contents" variant="side" onClose={onClose}>
-      <nav className="flex-1 overflow-y-auto overscroll-contain px-2 pb-6">
+      <nav ref={navRef} className="flex-1 overflow-y-auto overscroll-contain px-2 pb-6">
         {toc.map((t, i) => {
           const start = audioStart?.(i) ?? null;
           return (
@@ -42,7 +50,6 @@ export function ContentsPanel({
               <button
                 type="button"
                 aria-current={i === current ? "true" : undefined}
-                ref={i === current ? (el) => el?.scrollIntoView({ block: "center" }) : undefined}
                 onClick={() => onPick(i)}
                 style={{ paddingLeft: `${0.75 + t.depth}rem` }}
                 className={cn(

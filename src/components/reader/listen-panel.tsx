@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpen, Link2, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SPEEDS, formatTime } from "@/lib/audio";
@@ -14,6 +14,11 @@ export function ListenPanel({ audio, sync, onClose }: { audio: Audiobook; sync: 
   const inputRef = useRef<HTMLInputElement>(null);
   const [confirm, setConfirm] = useState(false);
   const { file, chapters, chapterIdx, playing, time, duration, rate, error } = audio;
+  // Keep the playing chapter in view when it changes, without fighting your scrolling in between.
+  const listRef = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [chapterIdx]);
 
   const picker = (
     <input
@@ -111,13 +116,12 @@ export function ListenPanel({ audio, sync, onClose }: { audio: Audiobook; sync: 
 
           <SyncSection sync={sync} onJumped={() => !window.matchMedia("(min-width: 640px)").matches && onClose()} />
 
-          <ol className="min-h-24 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
+          <ol ref={listRef} className="min-h-24 flex-1 overflow-y-auto overscroll-contain px-2 py-2">
             {chapters.map((c, i) => (
               <li key={`${c.start}-${i}`}>
                 <button
                   type="button"
                   aria-current={i === chapterIdx ? "true" : undefined}
-                  ref={i === chapterIdx ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
                   onClick={() => audio.seek(c.start)}
                   className={cn(
                     "flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-muted pointer-coarse:min-h-12",

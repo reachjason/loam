@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Sheet } from "./sheet";
@@ -24,6 +24,10 @@ export function SearchPanel({
   const { query, setQuery, results, busy, truncated } = search;
   const [active, setActive] = useState(-1);
   const searching = normalizeQuery(query).length >= 2;
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [active]);
 
   const groups: Group[] = [];
   results.forEach((r, i) => {
@@ -88,7 +92,7 @@ export function SearchPanel({
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto overscroll-contain pb-4">
+      <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain pb-4">
         {groups.map((g) => (
           <section key={`${g.chapterIdx}-${g.items[0].i}`}>
             <button
@@ -109,7 +113,6 @@ export function SearchPanel({
                   <button
                     type="button"
                     aria-current={i === active ? "true" : undefined}
-                    ref={i === active ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
                     onClick={() => open(i)}
                     className={cn(
                       "flex w-full gap-3 border-l-2 py-2.5 pr-5 pl-[1.125rem] text-left transition-colors hover:bg-muted/60 pointer-coarse:py-3",
