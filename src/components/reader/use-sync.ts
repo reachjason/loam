@@ -24,6 +24,8 @@ const loadLinks = (id: string): Link[] => {
 };
 const FOLLOW_KEY = "loam:follow-audio";
 const LEAD_IN_S = 60;
+/** Show in book / Follow along aim this far behind the narrator, so an estimate errs toward the page you're on. */
+const BEHIND_S = 20;
 
 function norm(s: string) {
   return s
@@ -83,8 +85,8 @@ function interp(points: Point[], x: number, from: "t" | "f", to: "t" | "f") {
 }
 
 export function useSync(bookId: string, reader: EpubReader, audio: Audiobook) {
-  const { located, toc, fractionOf, cfiAt, pageRange, entryStarts, goTo, compareCfi } = reader;
-  const { chapters, duration, file, playing, time, seek } = audio;
+  const { located, toc, fractionOf, cfiAt, pageRange, entryStarts, goTo, jumpTo, compareCfi } = reader;
+  const { chapters, chapterIdx: audioChapter, duration, file, playing, time, seek } = audio;
   const [links, setLinks] = useState<Link[]>(() => loadLinks(bookId));
   const [entryCfis, setEntryCfis] = useState<(string | null)[]>([]);
   const [follow, setFollowState] = useState(() => typeof window !== "undefined" && localStorage.getItem(FOLLOW_KEY) === "1");
@@ -116,12 +118,29 @@ export function useSync(bookId: string, reader: EpubReader, audio: Audiobook) {
 
   const ready = !!points && !!file;
 
-  /** Turn to the page the narrator is reading. */
+  /** Audio chapter → contents entry with the same name. */
+  const sameChapter = useMemo(
+    () =>
+      new Map(
+        matchChapters(
+          chapters,
+          toc.map((e) => e.label),
+        ),
+      ),
+    [chapters, toc],
+  );
+
+  /**
+   * Turn to where the narrator is: the book chapter with the same name as the audio chapter
+   * when there is one (reliable), otherwise an estimated page.
+   */
   const showInBook = useCallback(() => {
+    const entry = sameChapter.get(audioChapter);
+    if (entry !== undefined) return jumpTo(entry);
     if (!points) return;
-    const cfi = cfiAt(interp(points.list, time, "t", "f"));
+    const cfi = cfiAt(interp(points.list, Math.max(0, time - BEHIND_S), "t", "f"));
     if (cfi) goTo(cfi);
-  }, [points, time, cfiAt, goTo]);
+  }, [sameChapter, audioChapter, jumpTo, points, time, cfiAt, goTo]);
 
   /** Start a little before the top of the page on screen, so the narrator catches up rather than skips ahead. */
   const listenFromPage = useCallback(() => {
@@ -160,7 +179,7 @@ export function useSync(bookId: string, reader: EpubReader, audio: Audiobook) {
   useEffect(() => {
     if (!follow || !playing || !points || Math.abs(time - lastCheck.current) < 2) return;
     lastCheck.current = time;
-    const target = cfiAt(interp(points.list, time, "t", "f"));
+    const target = cfiAt(interp(points.list, Math.max(0, time - BEHIND_S), "t", "f"));
     const range = pageRange();
     if (!target || !range) return;
     if (compareCfi(target, range.start) < 0 || compareCfi(target, range.end) > 0) goTo(target);

@@ -43,6 +43,9 @@ const SearchPanel = dynamic(() =>
   import("./search-panel").then((m) => m.SearchPanel),
 );
 
+/** After pausing the audiobook for a note, resume this far back so the thread isn't lost. */
+const NOTE_RESUME_BACK_S = 10;
+
 export function Reader() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -164,12 +167,12 @@ export function Reader() {
   const sync = useSync(id, reader, audio);
   const search = useBookSearch(reader);
 
-  // ---- pause the audiobook while writing a note; resume (a little earlier) on save or close ----
+  // ---- pause the audiobook while writing a note; resume 10s earlier on save or close ----
   const pausedForNote = useRef(false);
   const resumeAfterNote = useCallback(() => {
     if (!pausedForNote.current) return;
     pausedForNote.current = false;
-    audio.seek(audio.time - 2);
+    audio.seek(audio.time - NOTE_RESUME_BACK_S);
     audio.play();
   }, [audio]);
   const writing = useRef(false); // a note is being written (panel or card)

@@ -157,9 +157,15 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
     const b = bookRef.current;
     return b?.locations.length() ? b.locations.percentageFromCfi(cfi) : null;
   }, []);
+  /**
+   * Position at a fraction of the text. Rounds down to the location at or before it
+   * (epub.js's cfiFromPercentage rounds up, landing up to half a page ahead).
+   */
   const cfiAt = useCallback((f: number) => {
-    const b = bookRef.current;
-    return b?.locations.length() ? b.locations.cfiFromPercentage(Math.max(0, Math.min(1, f))) : null;
+    const loc = bookRef.current?.locations as unknown as { length: () => number; total: number; cfiFromLocation: (n: number) => string | -1 } | undefined;
+    if (!loc?.length()) return null;
+    const cfi = loc.cfiFromLocation(Math.floor(loc.total * Math.max(0, Math.min(1, f))));
+    return cfi === -1 ? null : cfi;
   }, []);
   /** First and last position on the page(s) on screen. */
   const pageRange = useCallback(() => {
