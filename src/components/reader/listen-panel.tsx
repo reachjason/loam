@@ -25,10 +25,11 @@ export function ListenPanel({ audio, sync, onClose }: { audio: Audiobook; sync: 
       ref={inputRef}
       type="file"
       accept=".m4b,.m4a,.mp3,audio/*"
+      multiple
       className="sr-only"
       onChange={(e) => {
-        const f = e.target.files?.[0];
-        if (f) void audio.attach(f);
+        const files = [...(e.target.files ?? [])];
+        if (files.length) void audio.attach(files);
         e.target.value = "";
       }}
     />
@@ -42,10 +43,13 @@ export function ListenPanel({ audio, sync, onClose }: { audio: Audiobook; sync: 
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
+            disabled={audio.busy}
             className="flex w-full flex-col items-center gap-2 rounded-2xl border border-dashed border-border px-6 py-12 text-center transition-colors hover:border-primary/50 hover:bg-muted/40"
           >
-            <span className="font-serif text-lg">Add the audiobook</span>
-            <span className="text-sm text-muted-foreground">An .m4b file (or .m4a / .mp3). It stays with this book.</span>
+            <span className="font-serif text-lg">{audio.busy ? "Joining the parts…" : "Add the audiobook"}</span>
+            <span className="text-sm text-muted-foreground">
+              An .m4b file, or select all the MP3 parts at once (they play in file-name order). It stays with this book.
+            </span>
           </button>
           {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
         </div>

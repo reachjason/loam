@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getAudio, loadPosition, loadRate, removeAudio, saveAudio, savePosition, saveRate } from "@/lib/audio";
+import { getAudio, getAudioChapters, loadPosition, loadRate, removeAudio, saveAudio, savePosition, saveRate } from "@/lib/audio";
 import type { Book } from "@/lib/library";
 import { readChapters, type AudioChapter } from "@/lib/m4b-chapters";
+import { joinMp3 } from "@/lib/mp3-join";
 
 const SAVE_EVERY_S = 5;
 
@@ -23,6 +24,8 @@ export function useAudiobook(bookId: string, meta: Book | null) {
   const [duration, setDuration] = useState(0);
   const [rate, setRateState] = useState(loadRate);
   const [error, setError] = useState<string | null>(null);
+  /** Joining several MP3 parts into one; can take a few seconds for a long book. */
+  const [busy, setBusy] = useState(false);
 
   // One element for the reader's lifetime.
   useEffect(() => {
@@ -69,7 +72,7 @@ export function useAudiobook(bookId: string, meta: Book | null) {
   }, [bookId]);
 
   // Load the stored file, if any, into the element.
-  const load = useCallback((f: File | null) => {
+  const load = useCallback((f: File | null, saved?: AudioChapter[] | null) => {
     const a = audioRef.current;
     if (!a) return;
     if (a.src) URL.revokeObjectURL(a.src);
@@ -86,28 +89,42 @@ export function useAudiobook(bookId: string, meta: Book | null) {
       return;
     }
     a.src = URL.createObjectURL(f);
-    void readChapters(f).then(setChapters);
+    if (saved) setChapters(saved);
+    else void readChapters(f).then(setChapters);
   }, []);
 
   useEffect(() => {
     let live = true;
-    getAudio(bookId).then((f) => live && load(f));
+    Promise.all([getAudio(bookId), getAudioChapters(bookId)]).then(([f, c]) => live && load(f, c));
     return () => {
       live = false;
     };
   }, [bookId, load]);
 
   const attach = useCallback(
-    async (f: File) => {
+    async (files: File[]) => {
+      setError(null);
+      setBusy(true);
       try {
-        load(await saveAudio(bookId, f));
+        if (files.length === 1) {
+          load(await saveAudio(bookId, files[0]));
+        } else {
+          if (!files.every((f) => /\.mp3$/i.test(f.name))) throw new Error("To add several files at once, pick MP3 parts.");
+          const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+          const { file, chapters } = await joinMp3(sorted);
+          load(await saveAudio(bookId, file, chapters), chapters);
+        }
       } catch (e) {
         console.error(e);
         setError(
           e instanceof DOMException && e.name === "QuotaExceededError"
             ? "Not enough browser storage for this file."
-            : "Couldn't save this file.",
+            : e instanceof Error && !(e instanceof DOMException)
+              ? e.message
+              : "Couldn't save this file.",
         );
+      } finally {
+        setBusy(false);
       }
     },
     [bookId, load],
@@ -178,8 +195,9 @@ export function useAudiobook(bookId: string, meta: Book | null) {
       ["seekbackward", () => skip(-15)],
       ["seekforward", () => skip(30)],
       ["seekto", (d) => d.seekTime != null && seek(d.seekTime)],
-      ["previoustrack", () => goChapter(-1)],
-      ["nexttrack", () => goChapter(1)],
+      // Keyboard ⏪/⏩ and AirPods double/triple-tap arrive as track changes: skip time, like other audiobook apps.
+      ["previoustrack", () => skip(-15)],
+      ["nexttrack", () => skip(30)],
     ];
     for (const [a, h] of handlers) {
       try {
@@ -197,9 +215,9 @@ export function useAudiobook(bookId: string, meta: Book | null) {
         }
       }
     };
-  }, [file, play, pause, skip, seek, goChapter]);
+  }, [file, play, pause, skip, seek]);
 
-  return { file, chapters, chapterIdx, playing, started, time, duration, rate, error, attach, detach, toggle, pause, play, seek, skip, setRate, goChapter };
+  return { file, chapters, chapterIdx, busy, playing, started, time, duration, rate, error, attach, detach, toggle, pause, play, seek, skip, setRate, goChapter };
 }
 
 export type Audiobook = ReturnType<typeof useAudiobook>;

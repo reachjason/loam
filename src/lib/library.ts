@@ -115,6 +115,7 @@ export async function removeBook(id: string) {
     tx.objectStore("books").delete(id),
     tx.objectStore("files").delete(id),
     tx.objectStore("files").delete(`${id}:audio`),
+    tx.objectStore("files").delete(`${id}:audio-chapters`),
     tx.objectStore("locations").delete(id),
     ...noteIds.map((k) => notes.delete(k)),
     tx.done,
