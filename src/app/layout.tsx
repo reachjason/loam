@@ -13,7 +13,7 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "Loam — read deeply",
+  title: "Loam",
   description: "A quiet place to focus and take in what you're reading.",
   applicationName: "Loam",
   // Installed on iPhone/iPad: open full-screen with the parchment status bar.

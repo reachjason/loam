@@ -76,6 +76,17 @@ export function Reader() {
     flush,
   } = reader;
 
+  // Tab title: the book's own title while reading.
+  const bookTitle = meta?.title;
+  useEffect(() => {
+    if (!bookTitle) return;
+    const before = document.title;
+    document.title = `${bookTitle} — Loam`;
+    return () => {
+      document.title = before;
+    };
+  }, [bookTitle]);
+
   const [panel, setPanel] = useState<Panel | null>(null);
   const [chrome, setChrome] = useState(true);
   const panelRef = useRef(panel);
