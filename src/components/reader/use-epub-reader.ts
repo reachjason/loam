@@ -14,6 +14,7 @@ import {
   type Progress,
   type ReaderPrefs,
 } from "@/lib/library";
+import { readExtensionlessPages } from "@/lib/epub-fix";
 import { INK, flatten, type Entry } from "./config";
 
 /** Events coming from inside the book's iframe. Read through a ref so the latest handlers are used. */
@@ -266,6 +267,7 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
       const cfiTool: EpubCFI = new mod.EpubCFI();
       cfiRef.current = cfiTool;
       const book = mod.default(await file.arrayBuffer());
+      readExtensionlessPages(book);
       bookRef.current = book;
 
       const rendition = book.renderTo(viewRef.current!, {
