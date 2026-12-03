@@ -62,6 +62,8 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
   /** The reading spot. Changes only when the reader moves, never because of re-layout. */
   const anchorRef = useRef<string | null>(null);
   const movedRef = useRef(false);
+  /** The last move was a page turn: the new section already shows the right page, so don't re-display it. */
+  const turnedRef = useRef(false);
   const pendingChapter = useRef<number | null>(null);
   const stickyChapter = useRef<{ idx: number; anchor: string | null } | null>(null);
   const cfiRef = useRef<EpubCFI | null>(null);
@@ -96,28 +98,35 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
     if (!r) return;
     const cfi = anchorRef.current ?? r.location?.start?.cfi;
     applyPrefs(r, p);
-    if (cfi && (patch.fontSize || patch.lineHeight)) void r.display(cfi).then(() => redrawMarks(r));
+    if (cfi && (patch.fontSize || patch.lineHeight)) {
+      turnedRef.current = false;
+      void r.display(cfi).then(() => redrawMarks(r));
+    }
     else redrawMarks(r);
   }, []);
 
   const next = useCallback(() => {
     movedRef.current = true;
+    turnedRef.current = true;
     void rendRef.current?.next();
   }, []);
   const prev = useCallback(() => {
     movedRef.current = true;
+    turnedRef.current = true;
     void rendRef.current?.prev();
   }, []);
   const jumpTo = useCallback((i: number) => {
     const target = entriesRef.current[i];
     if (!target) return;
     movedRef.current = true;
+    turnedRef.current = false;
     pendingChapter.current = i;
     void rendRef.current?.display(target.href);
   }, []);
   const goChapter = useCallback((dir: 1 | -1) => jumpTo(chapterRef.current + dir), [jumpTo]);
   const goTo = useCallback((cfi: string) => {
     movedRef.current = true;
+    turnedRef.current = false;
     stickyChapter.current = null;
     void rendRef.current?.display(cfi);
   }, []);
@@ -126,6 +135,7 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
   const restore = useCallback((cfi: string) => {
     anchorRef.current = cfi;
     movedRef.current = false;
+    turnedRef.current = false;
     stickyChapter.current = null;
     void rendRef.current?.display(cfi);
   }, []);
@@ -268,6 +278,15 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
       cfiRef.current = cfiTool;
       const book = mod.default(await file.arrayBuffer());
       readExtensionlessPages(book);
+      // Put the font in each section before it's drawn, so pages don't re-flow from a fallback font.
+      book.spine.hooks.content.register((doc: Document) => {
+        const head = doc.querySelector("head");
+        if (!head) return;
+        const link = doc.createElementNS("http://www.w3.org/1999/xhtml", "link");
+        link.setAttribute("rel", "stylesheet");
+        link.setAttribute("href", `${window.location.origin}/fonts/literata.css`);
+        head.appendChild(link);
+      });
       bookRef.current = book;
 
       const rendition = book.renderTo(viewRef.current!, {
@@ -282,7 +301,6 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
 
       // Once a page's fonts finish loading the text re-flows; put the reader back on their spot.
       rendition.hooks.content.register(async (contents: Contents) => {
-        await contents.addStylesheet(`${window.location.origin}/fonts/literata.css`);
         const doc = contents.document;
         await Promise.all([doc.fonts.load('1em "Literata"'), doc.fonts.load('italic 1em "Literata"')]).catch(() => {});
         // Images load after the text and push it around; redraw highlights once each settles.
@@ -290,7 +308,7 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
         await doc.fonts.ready;
         redrawMarks(rendition);
         const anchor = anchorRef.current;
-        if (cancelled || !anchor || movedRef.current) return;
+        if (cancelled || !anchor || movedRef.current || turnedRef.current) return;
         if (new mod.EpubCFI(anchor).spinePos === contents.sectionIndex) void rendition.display(anchor);
       });
       rendition.themes.default({
