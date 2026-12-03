@@ -44,6 +44,52 @@ function redrawMarks(r: Rendition) {
   });
 }
 
+/** Styles for every book page. Also written into each section before it's drawn (see `styleSection`). */
+const BOOK_THEME: Record<string, Record<string, string>> = {
+  body: {
+    "font-family": '"Literata", Georgia, serif !important',
+    background: "transparent !important",
+    "text-rendering": "optimizeLegibility",
+    "-webkit-font-smoothing": "antialiased",
+    "hanging-punctuation": "first",
+    "-webkit-tap-highlight-color": "transparent",
+  },
+  "p, li, blockquote, div, span": {
+    "font-family": "inherit !important",
+    "line-height": "inherit !important",
+    color: "inherit !important",
+  },
+  a: { color: "inherit !important", "text-decoration-color": "rgba(120,100,70,.4) !important" },
+  "::selection": { background: "rgba(122,140,80,.28)" },
+  img: { "max-width": "100% !important", "max-height": "90vh !important", "object-fit": "contain" },
+};
+
+const XHTML = "http://www.w3.org/1999/xhtml";
+
+/**
+ * epub.js shows a new section first and applies the theme and text settings after, so pages
+ * visibly re-flow at every section change. Put the same styles in the document before it's drawn;
+ * epub.js re-applying them afterwards then changes nothing.
+ */
+function styleSection(doc: Document, p: ReaderPrefs) {
+  const head = doc.querySelector("head");
+  if (head) {
+    const link = doc.createElementNS(XHTML, "link");
+    link.setAttribute("rel", "stylesheet");
+    link.setAttribute("href", `${window.location.origin}/fonts/literata.css`);
+    const style = doc.createElementNS(XHTML, "style");
+    style.textContent = Object.entries(BOOK_THEME)
+      .map(([sel, rules]) => `${sel} { ${Object.entries(rules).map(([k, v]) => `${k}: ${v};`).join(" ")} }`)
+      .join("\n");
+    head.append(link, style);
+  }
+  // Matches applyPrefs, which epub.js sets inline on <body>.
+  const body = doc.querySelector("body") as HTMLElement | null;
+  body?.style.setProperty("font-size", `${p.fontSize}%`);
+  body?.style.setProperty("line-height", String(p.lineHeight), "important");
+  body?.style.setProperty("color", INK[p.theme], "important");
+}
+
 function applyPrefs(r: Rendition, p: ReaderPrefs) {
   r.themes.fontSize(`${p.fontSize}%`);
   r.themes.override("line-height", String(p.lineHeight), true);
@@ -278,15 +324,7 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
       cfiRef.current = cfiTool;
       const book = mod.default(await file.arrayBuffer());
       readExtensionlessPages(book);
-      // Put the font in each section before it's drawn, so pages don't re-flow from a fallback font.
-      book.spine.hooks.content.register((doc: Document) => {
-        const head = doc.querySelector("head");
-        if (!head) return;
-        const link = doc.createElementNS("http://www.w3.org/1999/xhtml", "link");
-        link.setAttribute("rel", "stylesheet");
-        link.setAttribute("href", `${window.location.origin}/fonts/literata.css`);
-        head.appendChild(link);
-      });
+      book.spine.hooks.content.register((doc: Document) => styleSection(doc, prefsRef.current));
       bookRef.current = book;
 
       const rendition = book.renderTo(viewRef.current!, {
@@ -311,24 +349,7 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
         if (cancelled || !anchor || movedRef.current || turnedRef.current) return;
         if (new mod.EpubCFI(anchor).spinePos === contents.sectionIndex) void rendition.display(anchor);
       });
-      rendition.themes.default({
-        body: {
-          "font-family": '"Literata", Georgia, serif !important',
-          background: "transparent !important",
-          "text-rendering": "optimizeLegibility",
-          "-webkit-font-smoothing": "antialiased",
-          "hanging-punctuation": "first",
-          "-webkit-tap-highlight-color": "transparent",
-        },
-        "p, li, blockquote, div, span": {
-          "font-family": "inherit !important",
-          "line-height": "inherit !important",
-          color: "inherit !important",
-        },
-        a: { color: "inherit !important", "text-decoration-color": "rgba(120,100,70,.4) !important" },
-        "::selection": { background: "rgba(122,140,80,.28)" },
-        img: { "max-width": "100% !important", "max-height": "90vh !important", "object-fit": "contain" },
-      });
+      rendition.themes.default(BOOK_THEME);
       applyPrefs(rendition, prefsRef.current);
 
       const nav = await book.loaded.navigation;
