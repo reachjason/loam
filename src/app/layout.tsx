@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Fraunces, Geist, Geist_Mono } from "next/font/google";
+import { ServiceWorker } from "@/components/service-worker";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
@@ -12,8 +13,21 @@ const fraunces = Fraunces({
 });
 
 export const metadata: Metadata = {
-  title: "Loam — listen deeply",
-  description: "A quiet place to focus and take in what you're reading and listening to.",
+  title: "Loam",
+  description: "A quiet place to focus and take in what you're reading.",
+  applicationName: "Loam",
+  // Installed on iPhone/iPad: open full-screen with the parchment status bar.
+  appleWebApp: { capable: true, title: "Loam", statusBarStyle: "default" },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#efe6d4" },
+    { media: "(prefers-color-scheme: dark)", color: "#221c17" },
+  ],
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -24,6 +38,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="relative min-h-full flex flex-col">
         <TooltipProvider delay={400}>{children}</TooltipProvider>
+        <ServiceWorker />
       </body>
     </html>
   );
