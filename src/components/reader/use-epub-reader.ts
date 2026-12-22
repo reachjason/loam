@@ -340,6 +340,10 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
       // Once a page's fonts finish loading the text re-flows; put the reader back on their spot.
       rendition.hooks.content.register(async (contents: Contents) => {
         const doc = contents.document;
+        // epub.js listens passively, so it can't stop the browser's own find; Loam's search opens instead.
+        doc.addEventListener("keydown", (e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") e.preventDefault();
+        });
         await Promise.all([doc.fonts.load('1em "Literata"'), doc.fonts.load('italic 1em "Literata"')]).catch(() => {});
         // Images load after the text and push it around; redraw highlights once each settles.
         for (const img of doc.images) if (!img.complete) img.addEventListener("load", () => redrawMarks(rendition), { once: true });

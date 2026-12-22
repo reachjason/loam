@@ -30,7 +30,7 @@ export function useReaderKeys(
   const onKey = useCallback(
     (e: KeyboardEvent, fromBook: boolean) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
-        if (!fromBook) e.preventDefault(); // the browser's own find can't be stopped from inside the book frame
+        if (!fromBook) e.preventDefault(); // inside the book frame, use-epub-reader blocks the browser's find
         return openPanel("search");
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
