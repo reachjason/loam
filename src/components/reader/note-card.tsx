@@ -1,12 +1,11 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { NotebookPen, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BookSelection } from "./use-epub-reader";
 import { LookupBody } from "./lookup-body";
-
-const GAP = 10;
+import { useBeside } from "./use-beside";
 
 /**
  * Write a note right next to the selected passage, without moving the page.
@@ -34,32 +33,7 @@ export function NoteCard({
 }) {
   const [text, setText] = useState("");
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  // Re-place the card when its content grows (a lookup arriving).
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setHeight(el.offsetHeight));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [mode]);
-  const { rect } = selection;
-
-  // Sit below the passage if there's room, otherwise above it; never cover the passage itself.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const h = el.offsetHeight;
-    const w = el.offsetWidth;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const below = rect.bottom + GAP;
-    const top = below + h <= vh - GAP ? below : Math.max(GAP, rect.top - GAP - h);
-    const center = (rect.left + rect.right) / 2;
-    const left = Math.min(Math.max(GAP, center - w / 2), vw - w - GAP);
-    setPos({ top, left });
-  }, [rect, mode, height]);
+  const style = useBeside(ref, selection.rect, mode);
 
   const save = async () => {
     const t = text.trim();
@@ -67,8 +41,6 @@ export function NoteCard({
     await onSave(t);
     setText("");
   };
-
-  const style = pos ? { top: pos.top, left: pos.left } : { top: -9999, left: -9999 };
 
   if (mode === "lookup") {
     return (

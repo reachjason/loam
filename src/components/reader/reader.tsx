@@ -13,6 +13,7 @@ import { TopBar } from "./top-bar";
 import {
   useEpubReader,
   type BookSelection,
+  type Footnote,
   type FrameEvents,
 } from "./use-epub-reader";
 import { useBookSearch } from "./use-book-search";
@@ -27,6 +28,9 @@ const ContentsPanel = dynamic(() =>
   import("./contents-panel").then((m) => m.ContentsPanel),
 );
 const NoteCard = dynamic(() => import("./note-card").then((m) => m.NoteCard));
+const FootnoteCard = dynamic(() =>
+  import("./footnote-card").then((m) => m.FootnoteCard),
+);
 const NotesPanel = dynamic(() =>
   import("./notes-panel").then((m) => m.NotesPanel),
 );
@@ -55,6 +59,8 @@ export function Reader() {
     tap: () => {},
     activity: () => {},
     select: () => {},
+    footnote: () => {},
+    link: () => {},
   });
   const reader = useEpubReader(id, viewRef, events);
   const {
@@ -131,7 +137,16 @@ export function Reader() {
   useEffect(() => {
     selectionRef.current = selection;
   }, [selection]);
+  /** The footnote being read, in a card beside its marker. */
+  const [footnote, setFootnote] = useState<Footnote | null>(null);
+  const footnoteRef = useRef(footnote);
+  useEffect(() => {
+    footnoteRef.current = footnote;
+  }, [footnote]);
+  const closeFootnote = useCallback(() => setFootnote(null), []);
+  // Also fires on every press in the book and every page turn, which close the footnote.
   const onSelect = useCallback((s: BookSelection | null) => {
+    setFootnote(null);
     setSelection(s);
     if (!s) setCardMode("pill");
   }, []);
@@ -140,6 +155,7 @@ export function Reader() {
   const [focusNote, setFocusNote] = useState<string | null>(null);
   const togglePanel = useCallback(
     (p: Panel) => {
+      setFootnote(null);
       if (p === "notes" && panelRef.current !== "notes") {
         setDraft(capture());
         setFocusNote(null);
@@ -203,15 +219,18 @@ export function Reader() {
     setSelection(null);
     setCardMode("pill");
   }, [reader]);
-  const openPanel = useCallback((p: Panel) => setPanel(p), []);
-  // ---- search: remember where you were reading, so Esc can bring you back ----
+  const openPanel = useCallback((p: Panel) => {
+    setFootnote(null);
+    setPanel(p);
+  }, []);
+  // ---- search and links: remember where you were reading, so Esc can bring you back ----
   const [returnTo, setReturnTo] = useState<string | null>(null);
   const returnRef = useRef(returnTo);
   useEffect(() => {
     returnRef.current = returnTo;
   }, [returnTo]);
   const { pageRange, restore } = reader;
-  const leaveForSearch = useCallback(() => {
+  const rememberSpot = useCallback(() => {
     if (!returnRef.current) {
       const here = pageRange()?.start ?? null;
       returnRef.current = here;
@@ -226,6 +245,14 @@ export function Reader() {
     restore(spot);
     return true;
   }, [restore]);
+  const followLink = useCallback(
+    (href: string) => {
+      setFootnote(null);
+      rememberSpot();
+      goTo(href);
+    },
+    [rememberSpot, goTo],
+  );
   // Search keeps the book's text only while it's open.
   const { release: releaseSearch } = search;
   useEffect(() => {
@@ -233,6 +260,7 @@ export function Reader() {
   }, [panel, releaseSearch]);
 
   const onEscape = useCallback(() => {
+    if (footnoteRef.current) return setFootnote(null);
     // A card by the selection closes first; the next Esc goes back from search.
     if (cardModeRef.current !== "pill") return dropSelection();
     goBack();
@@ -281,8 +309,10 @@ export function Reader() {
       tap: onTap,
       activity: poke,
       select: onSelect,
+      footnote: setFootnote,
+      link: followLink,
     };
-  }, [frameKey, onTap, poke, onSelect]);
+  }, [frameKey, onTap, poke, onSelect, followLink]);
 
   const showChrome = chrome || panel !== null || status !== "ready";
   const showMini =
@@ -380,7 +410,7 @@ export function Reader() {
             onOpen={async (r) => {
               const cfi = await search.locate(r);
               if (!cfi) return;
-              leaveForSearch();
+              rememberSpot();
               goTo(cfi);
               highlight(cfi, () => {}, "loam-find");
               setTimeout(() => unhighlight(cfi), 2500);
@@ -388,7 +418,7 @@ export function Reader() {
                 closePanel();
             }}
             onOpenChapter={(i) => {
-              leaveForSearch();
+              rememberSpot();
               jumpTo(i);
               if (!window.matchMedia("(min-width: 640px)").matches)
                 closePanel();
@@ -421,6 +451,13 @@ export function Reader() {
               <X className="size-3.5" />
             </button>
           </div>
+        )}
+        {footnote && !panel && (
+          <FootnoteCard
+            note={footnote}
+            onGo={() => followLink(footnote.href)}
+            onClose={closeFootnote}
+          />
         )}
         {selection && !panel && (
           <NoteCard

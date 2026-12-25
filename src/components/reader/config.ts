@@ -24,7 +24,7 @@ export const SHORTCUTS: [string, string][] = [
   ["P", "Show / hide progress"],
   ["−  =", "Smaller / larger text"],
   ["N", "Parchment / night"],
-  ["Esc", "Close panel · back to where you were after search"],
+  ["Esc", "Close panel · back to where you were after search or a link"],
   ["?", "Shortcuts"],
 ];
 

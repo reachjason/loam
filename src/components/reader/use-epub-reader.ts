@@ -15,7 +15,9 @@ import {
   type ReaderPrefs,
 } from "@/lib/library";
 import { readExtensionlessPages } from "@/lib/epub-fix";
+import { NOTE_ATTR, markerKind, readNote, tagMarkers, type NoteText } from "@/lib/footnotes";
 import { INK, flatten, type Entry } from "./config";
+import type { Box } from "./use-beside";
 
 /** Events coming from inside the book's iframe. Read through a ref so the latest handlers are used. */
 export type FrameEvents = {
@@ -25,9 +27,15 @@ export type FrameEvents = {
   activity: () => void;
   /** Text selected in the book (with its on-screen box), or null when the selection goes away. */
   select: (s: BookSelection | null) => void;
+  /** A footnote marker was pressed, and its note found. */
+  footnote: (n: Footnote) => void;
+  /** Any other link to a place in this book. */
+  link: (href: string) => void;
 };
 
-export type BookSelection = { cfi: string; quote: string; rect: { top: number; bottom: number; left: number; right: number } };
+export type Footnote = { label: string; text: NoteText; href: string; rect: Box };
+
+export type BookSelection = { cfi: string; quote: string; rect: Box };
 
 const SWIPE_PX = 40;
 const TAP_PX = 10;
@@ -60,8 +68,38 @@ const BOOK_THEME: Record<string, Record<string, string>> = {
     color: "inherit !important",
   },
   a: { color: "inherit !important", "text-decoration-color": "rgba(120,100,70,.4) !important" },
+  // Footnote markers: small and quiet, without pushing lines apart, but with room around them to press.
+  [`[${NOTE_ATTR}]`]: {
+    position: "relative",
+    "font-family": "inherit !important",
+    "font-size": "0.62em !important",
+    "font-weight": "normal !important",
+    "line-height": "0 !important",
+    "vertical-align": "0.55em !important",
+    "text-decoration": "none !important",
+    opacity: "0.65",
+    cursor: "pointer",
+  },
+  [`[${NOTE_ATTR}] *`]: {
+    "font-family": "inherit !important",
+    "font-size": "1em !important",
+    "font-weight": "inherit !important",
+    "line-height": "0 !important",
+    "vertical-align": "baseline !important",
+    "text-decoration": "none !important",
+  },
+  [`[${NOTE_ATTR}]::after`]: { content: '""', position: "absolute", top: "-0.9em", bottom: "-0.9em", left: "-0.5em", right: "-0.5em" },
+  [`[${NOTE_ATTR}] a`]: { position: "relative", "z-index": "1" },
   "::selection": { background: "rgba(122,140,80,.28)" },
   img: { "max-width": "100% !important", "max-height": "90vh !important", "object-fit": "contain" },
+};
+
+const decode = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
 };
 
 const XHTML = "http://www.w3.org/1999/xhtml";
@@ -72,6 +110,7 @@ const XHTML = "http://www.w3.org/1999/xhtml";
  * epub.js re-applying them afterwards then changes nothing.
  */
 function styleSection(doc: Document, p: ReaderPrefs) {
+  tagMarkers(doc);
   const head = doc.querySelector("head");
   if (head) {
     const link = doc.createElementNS(XHTML, "link");
@@ -88,6 +127,13 @@ function styleSection(doc: Document, p: ReaderPrefs) {
   body?.style.setProperty("font-size", `${p.fontSize}%`);
   body?.style.setProperty("line-height", String(p.lineHeight), "important");
   body?.style.setProperty("color", INK[p.theme], "important");
+}
+
+/** The link under a press, including the space around a footnote marker. */
+function linkAt(target: EventTarget | null): Element | null {
+  const node = target as Node | null;
+  const el = node?.nodeType === 1 ? (node as Element) : (node?.parentElement ?? null);
+  return el?.closest("a[href]") ?? el?.closest(`[${NOTE_ATTR}]`)?.querySelector("a[href]") ?? null;
 }
 
 function applyPrefs(r: Rendition, p: ReaderPrefs) {
@@ -261,6 +307,35 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
     [],
   );
 
+  /** A link inside the book was pressed: show its footnote if it's a marker, otherwise follow it. */
+  const openLink = useCallback(
+    async (a: Element, contents: Contents) => {
+      const b = bookRef.current;
+      const here = b?.spine.get(contents.sectionIndex);
+      const frame = contents.window.frameElement?.getBoundingClientRect();
+      if (!b || !here || !frame) return;
+      const url = new URL(a.getAttribute("href")!, new URL(here.href, "http://book/"));
+      const sec = b.spine.get(url.pathname.slice(1)) ?? b.spine.get(decode(url.pathname.slice(1)));
+      if (!sec) return;
+      const href = sec.href + url.hash;
+      const marker = url.hash.length > 1 ? markerKind(a) : null;
+      if (marker) {
+        const r = a.getBoundingClientRect();
+        const rect = { top: r.top + frame.top, bottom: r.bottom + frame.top, left: r.left + frame.left, right: r.right + frame.left };
+        const id = decode(url.hash.slice(1));
+        const spot = rendRef.current?.location?.start?.cfi;
+        const text =
+          sec.index === contents.sectionIndex
+            ? readNote(contents.document, id, marker, a)
+            : await readSection(sec.index, (doc) => readNote(doc, id, marker));
+        if (rendRef.current?.location?.start?.cfi !== spot) return; // the page was turned meanwhile
+        if (text) return events.current.footnote({ label: marker.label, text, href, rect });
+      }
+      events.current.link(href);
+    },
+    [readSection, events],
+  );
+
   /** Where each contents entry starts, as a CFI. Only sections with #anchor entries are read, one at a time. */
   const entryStarts = useCallback(async (): Promise<(string | null)[]> => {
     const b = bookRef.current;
@@ -340,6 +415,19 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
       // Once a page's fonts finish loading the text re-flows; put the reader back on their spot.
       rendition.hooks.content.register(async (contents: Contents) => {
         const doc = contents.document;
+        tagMarkers(doc, contents.window);
+        // Runs before epub.js's own link handler, which would jump away and lose the reader's place.
+        doc.addEventListener(
+          "click",
+          (e) => {
+            const a = linkAt(e.target);
+            if (!a || /^[a-z][a-z\d+.-]*:/i.test(a.getAttribute("href")!)) return; // web and mail links open as usual
+            e.preventDefault();
+            e.stopPropagation();
+            if (!contents.window.getSelection()?.toString()) void openLink(a, contents);
+          },
+          true,
+        );
         // epub.js listens passively, so it can't stop the browser's own find; Loam's search opens instead.
         doc.addEventListener("keydown", (e) => {
           if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") e.preventDefault();
@@ -450,7 +538,7 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
         touch = null;
         if (Math.abs(dx) > SWIPE_PX && Math.abs(dx) > Math.abs(dy)) return (dx < 0 ? next : prev)();
         const selecting = !!e.view?.getSelection()?.toString();
-        if (quick && Math.abs(dx) < TAP_PX && Math.abs(dy) < TAP_PX && !selecting) {
+        if (quick && Math.abs(dx) < TAP_PX && Math.abs(dy) < TAP_PX && !selecting && !linkAt(e.target)) {
           events.current.tap(p.screenX / window.screen.width);
         }
       });
@@ -501,7 +589,7 @@ export function useEpubReader(id: string, viewRef: RefObject<HTMLDivElement | nu
       bookRef.current = null;
       anchorRef.current = null;
     };
-  }, [id, viewRef, events, next, prev, flush]);
+  }, [id, viewRef, events, next, prev, flush, openLink]);
 
   // Save the spot when the tab is hidden or closed (mobile browsers often skip unload).
   useEffect(() => {
