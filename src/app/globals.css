@@ -1,8 +1,22 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+
+/* Open/closed state variants used by the Base UI tooltip (from shadcn/tailwind.css). */
+@custom-variant data-open {
+  &:where([data-state="open"]),
+  &:where([data-open]:not([data-open="false"])) {
+    @slot;
+  }
+}
+
+@custom-variant data-closed {
+  &:where([data-state="closed"]),
+  &:where([data-closed]:not([data-closed="false"])) {
+    @slot;
+  }
+}
 
 @theme inline {
   --color-background: var(--background);
@@ -151,4 +165,23 @@ body::before {
   z-index: 0;
   opacity: 0.035;
   background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Note highlights: an SVG layer drawn over the page by epub.js, so the tint sits on the text. */
+.loam-hl {
+  fill: rgb(122 140 80);
+  fill-opacity: 0.28;
+}
+[data-reader-theme="dark"] .loam-hl {
+  fill: rgb(150 170 100);
+  fill-opacity: 0.18;
+}
+/* Brief flash on a search result after jumping to it. */
+.loam-find {
+  fill: rgb(184 110 70);
+  fill-opacity: 0.3;
+}
+[data-reader-theme="dark"] .loam-find {
+  fill: rgb(214 140 95);
+  fill-opacity: 0.25;
 }
